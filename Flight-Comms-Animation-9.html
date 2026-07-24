@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Naval Air Wing — OOB & Comms</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            background-color: #060b13;
+            color: #f8fafc;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            font-family: 'Courier New', Courier, monospace;
+            overflow-x: auto;
+        }
+
+        .hud-scanlines { position: relative; }
+        .hud-scanlines::after {
+            content: " ";
+            display: block;
+            position: absolute;
+            top: 0; left: 0; bottom: 0; right: 0;
+            background:
+                linear-gradient(rgba(18,16,16,0) 50%, rgba(0,0,0,0.18) 50%),
+                linear-gradient(90deg, rgba(255,0,0,0.03), rgba(0,255,0,0.01), rgba(0,0,255,0.03));
+            background-size: 100% 4px, 6px 100%;
+            pointer-events: none;
+            z-index: 50;
+        }
+
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-track { background: rgba(30,41,59,0.3); }
+        ::-webkit-scrollbar-thumb { background: #38bdf8; border-radius: 2px; }
+
+        header {
+            width: 100%;
+            max-width: 1600px;
+            border-bottom: 1px solid #1e293b;
+            background: rgba(6,11,19,0.7);
+            padding: 14px 20px;
+            border-radius: 6px 6px 0 0;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        @media(min-width:768px){
+            header { flex-direction: row; align-items: center; justify-content: space-between; }
+        }
+
+        .header-left { display: flex; align-items: center; gap: 12px; }
+        .header-pulse {
+            width: 10px; height: 10px;
+            background: #38bdf8; border-radius: 50%;
+            box-shadow: 0 0 8px #38bdf8;
+            animation: blink 2s ease-in-out infinite; flex-shrink: 0;
+        }
+        @keyframes blink { 0%,100%{opacity:1;} 50%{opacity:0.3;} }
+
+        .header-title {
+            font-size: 1rem; font-weight: 700; letter-spacing: 3px;
+            text-transform: uppercase; color: #38bdf8;
+            text-shadow: 0 0 10px rgba(56,189,248,0.6);
+        }
+        .header-sub {
+            font-size: 0.65rem; text-transform: uppercase;
+            letter-spacing: 2px; color: #475569; margin-top: 2px;
+        }
+        .header-meta {
+            display: flex; gap: 20px; font-size: 0.68rem;
+            color: #475569; text-transform: uppercase;
+            letter-spacing: 1px; flex-wrap: wrap;
+        }
+        .header-meta .val       { color: #38bdf8; }
+        .header-meta .val-green { color: #4ade80; animation: blink 2s ease-in-out infinite; }
+        .header-meta .val-amber { color: #f59e0b; }
+
+        .sandbox-wrap {
+            width: 100%;
+            max-width: 1600px;
+            border: 1px solid #1e293b; border-top: none;
+            border-radius: 0 0 6px 6px;
+            background: #060b13;
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+        }
+        .sandbox-wrap::before {
+            content: ''; position: absolute; inset: 0;
+            background-image:
+                linear-gradient(rgba(56,189,248,0.04) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(56,189,248,0.04) 1px, transparent 1px);
+            background-size: 40px 40px; pointer-events: none; z-index: 1;
+        }
+
+        .sandbox {
+            position: relative;
+            flex-shrink: 0;
+            z-index: 2;
+        }
+
+        svg {
+            position: absolute; top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none; z-index: 2;
+        }
+
+        .node {
+            position: absolute;
+            display: flex; align-items: center; justify-content: center;
+            border-radius: 3px; font-weight: 700; font-size: 0.68rem;
+            transition: all 1.4s ease-in-out;
+            font-family: 'Courier New', monospace; letter-spacing: 0.5px;
+			z-index: 5;
+        }
+
+        .ship-node {
+            width: 80px; height: 42px;
+            background-color: #1e293b; border: 1px solid #334155;
+            color: #64748b; font-size: 0.54rem; text-align: center;
+            line-height: 1.25; padding: 2px;
+        }
+
+        /* Non-lead ships are neutral grey regardless of type */
+        .ship-node:not(.ship-lead) {
+            background-color: #1e293b !important;
+            border-color: #334155 !important;
+            color: #94a3b8 !important;
+            box-shadow: none !important;
+        }
+
+        .ship-lead {
+            background-color: #1c1917 !important;
+            border-color: #fb923c !important;
+            color: #fb923c !important;
+            box-shadow: 0 0 8px rgba(251,146,60,0.45);
+        }
+
+        .type-fighter  { border-color: #38bdf8 !important; color: #7dd3fc !important; }
+        .type-torpedo  { border-color: #f59e0b !important; color: #fcd34d !important; }
+        .type-gunship  { border-color: #ef4444 !important; color: #fca5a5 !important; }
+        .type-miner-sm { border-color: #a3e635 !important; color: #bef264 !important; }
+        .type-miner-lg { border-color: #f97316 !important; color: #fdba74 !important; }
+        .type-refuel   { border-color: #06b6d4 !important; color: #67e8f9 !important; }
+
+        .ship-lead.type-fighter,
+        .ship-lead.type-torpedo,
+        .ship-lead.type-gunship,
+        .ship-lead.type-miner-sm,
+        .ship-lead.type-miner-lg,
+        .ship-lead.type-refuel {
+            border-color: #fb923c !important;
+            color: #fb923c !important;
+        }
+
+        .crew-dot {
+            position: absolute;
+            width: 7px; height: 7px; border-radius: 50%;
+            transition: opacity 1.2s ease-in-out;
+        }
+
+        .flight-bracket {
+            border: 1px dashed rgba(251,146,60,0.4);
+            background-color: rgba(251,146,60,0.02);
+        }
+        .flight-label {
+            position: absolute; top: -17px; left: 4px;
+            color: #fb923c; font-size: 0.58rem;
+            text-transform: uppercase; letter-spacing: 1.5px;
+            text-shadow: 0 0 8px rgba(251,146,60,0.5); white-space: nowrap;
+        }
+
+        .sqn-bracket {
+            border: 1px solid rgba(56,189,248,0.35);
+            background-color: rgba(56,189,248,0.02);
+        }
+        .sqn-label {
+            position: absolute; top: -18px; left: 5px;
+            color: #38bdf8; font-size: 0.68rem;
+            text-transform: uppercase; letter-spacing: 1.5px;
+            text-shadow: 0 0 8px rgba(56,189,248,0.5);
+        }
+
+        .sqnco-node {
+            width: 64px; height: 34px;
+            background-color: #0c2033; border: 1px solid #38bdf8;
+            color: #38bdf8; font-size: 0.6rem;
+            box-shadow: 0 0 10px rgba(56,189,248,0.4);
+        }
+
+        .cag-node {
+            width: 68px; height: 38px;
+            background-color: #052e16; border: 1px solid #4ade80;
+            color: #4ade80; font-size: 0.75rem;
+            box-shadow: 0 0 14px rgba(74,222,128,0.5);
+        }
+
+        .discord-box {
+            position: absolute;
+            border: 1px solid rgba(88,101,242,0.55);
+            background-color: rgba(88,101,242,0.05);
+            border-radius: 4px;
+            transition: opacity 1.2s ease-in-out;
+            opacity: 0; pointer-events: none;
+            box-shadow: 0 0 10px rgba(88,101,242,0.12);
+        }
+        .discord-label {
+            position: absolute;
+            bottom: 5px; left: 0; right: 0;
+            text-align: center;
+            color: #818cf8; font-size: 0.48rem; font-weight: 700;
+            letter-spacing: 0.8px; text-transform: uppercase;
+            text-shadow: 0 0 6px rgba(129,140,248,0.5);
+            font-family: 'Courier New', monospace;
+            line-height: 1.6;
+            white-space: pre;
+        }
+
+        .comm-line-draw {
+            stroke-dasharray: var(--ll, 2000);
+            stroke-dashoffset: var(--ll, 2000);
+            animation:
+                drawIn var(--dd, 1s) ease-out forwards,
+                dash 22s linear infinite var(--dd, 1s);
+        }
+        @keyframes drawIn { to { stroke-dashoffset: 0; } }
+        @keyframes dash   { to { stroke-dashoffset: -1000; } }
+
+        .subtitle-bar {
+            width: 100%; max-width: 1600px; margin-top: 12px;
+            background: #0d1526; border: 1px solid #1e293b;
+            border-radius: 4px; padding: 10px 16px;
+            display: flex; align-items: center; gap: 10px;
+            font-size: 0.72rem; color: #94a3b8; letter-spacing: 0.5px;
+        }
+        .subtitle-bar::before { content: '▶'; color: #38bdf8; font-size: 0.55rem; flex-shrink: 0; }
+        #subtitle { color: #4ade80; text-shadow: 0 0 8px rgba(74,222,128,0.5); }
+
+        .legend {
+            width: 100%; max-width: 1600px;
+            margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap;
+        }
+        .legend-item {
+            display: flex; align-items: center; gap: 8px;
+            background: #0d1526; border: 1px solid #1e293b;
+            border-radius: 4px; padding: 6px 12px;
+            font-size: 0.65rem; color: #64748b;
+            text-transform: uppercase; letter-spacing: 1px;
+        }
+        .ld   { width: 26px; height: 13px; border-radius: 2px; flex-shrink: 0; }
+        .lline {
+            width: 26px; height: 2px; flex-shrink: 0; border-radius: 1px;
+            background: repeating-linear-gradient(
+                90deg, var(--lc) 0, var(--lc) 4px, transparent 4px, transparent 8px
+            );
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="header-left">
+        <div class="header-pulse"></div>
+        <div>
+            <div class="header-title">Naval Air Wing — OOB &amp; Comms Architecture</div>
+            <div class="header-sub">Wing · Squadron · Flight · Ship · Crew</div>
+        </div>
+    </div>
+    <div class="header-meta">
+        <div>SYSTEM: <span class="val">OOB VISUALIZER v2.7</span></div>
+        <div>STATUS: <span class="val-green">ANIMATION ACTIVE</span></div>
+        <div>ELEMENT: <span class="val-amber">2 SQN / 6 FLIGHTS / 15 SHIPS</span></div>
+    </div>
+</header>
+
+<div class="sandbox-wrap hud-scanlines">
+    <div class="sandbox" id="sandbox"></div>
+</div>
+
+<div class="subtitle-bar">
+    SITREP: <span id="subtitle">Initializing systems...</span>
+</div>
+
+<div class="legend">
+    <div class="legend-item"><div class="ld" style="background:#1e293b;border:1px solid #334155;"></div>Ship (Wingman)</div>
+    <div class="legend-item"><div class="ld" style="background:#1c1917;border:1px solid #fb923c;box-shadow:0 0 5px rgba(251,146,60,0.4);"></div>Flight Lead (-1)</div>
+    <div class="legend-item"><div class="ld" style="background:#0c2033;border:1px solid #38bdf8;box-shadow:0 0 5px rgba(56,189,248,0.4);"></div>Squadron CO</div>
+    <div class="legend-item"><div class="ld" style="background:#052e16;border:1px solid #4ade80;box-shadow:0 0 5px rgba(74,222,128,0.4);"></div>CAG</div>
+    <div class="legend-item"><div class="lline" style="--lc:#5865F2;"></div>Discord (Crew / Flight)</div>
+    <div class="legend-item"><div class="lline" style="--lc:#fb923c;"></div>DCS-SRS Flight Net</div>
+    <div class="legend-item"><div class="lline" style="--lc:#38bdf8;"></div>DCS-SRS Squadron Net</div>
+    <div class="legend-item"><div class="lline" style="--lc:#4ade80;"></div>DCS-SRS Air-to-Air (CAG)</div>
+</div>
+
+<script>
+// ── Timing ────────────────────────────────────────────────────────────────────
+const T = {
+    shipStagger    : 380,
+    flightReveal   : 7500,
+    sqnReveal      : 11500,
+    cagReveal      : 14500,
+    phase2Start    : 19500,
+    discordStart   : 22000,
+    flightNetStart : 26500,
+    sqnNetStart    : 31500,
+    cagNetStart    : 36000,
+    doneMsg        : 41000,
+
+    discordDur     : 900,
+    flightDur      : 1400,
+    sqnDur         : 1800,
+    cagDur         : 2200,
+
+    discordStagger : 150,
+    flightStagger  : 450,
+    sqnStagger     : 650,
+    cagStagger     : 800,
+};
+
+// ── Ship type registry ────────────────────────────────────────────────────────
+const SHIP_TYPES = {
+    fighter   : { tag: '[F]',  cssClass: 'type-fighter'  },
+    torpedo   : { tag: '[TB]', cssClass: 'type-torpedo'  },
+    gunship   : { tag: '[GS]', cssClass: 'type-gunship'  },
+    'miner-sm': { tag: '[MS]', cssClass: 'type-miner-sm' },
+    'miner-lg': { tag: '[ML]', cssClass: 'type-miner-lg' },
+    refuel    : { tag: '[RF]', cssClass: 'type-refuel'   },
+};
+
+// ── Scenario ──────────────────────────────────────────────────────────────────
+const SCENARIO = {
+    wingName: 'CVW-8',
+    squadrons: [
+        {
+            id: 0, name: 'VFA-87 · WARDOG', abbr: 'WAR',
+            flights: [
+                {
+                    id: 0, name: 'DAGGER FLIGHT', commMode: 'discord',
+                    discordLabel: 'DISCORD:\nDAGGER FLIGHT',
+                    ships: [
+                        { cs: 'DAGGER-1', type: 'fighter', crew: 2, isLead: true  },
+                        { cs: 'DAGGER-2', type: 'fighter', crew: 1, isLead: false },
+                        { cs: 'DAGGER-3', type: 'fighter', crew: 2, isLead: false },
+                        { cs: 'DAGGER-4', type: 'fighter', crew: 1, isLead: false },
+                    ],
+                },
+                {
+                    id: 1, name: 'TREBUCHET FLIGHT', commMode: 'discord',
+                    discordLabel: 'DISCORD:\nTREBUCHET FLIGHT',
+                    ships: [
+                        { cs: 'TREB-1', type: 'torpedo', crew: 2, isLead: true  },
+                        { cs: 'TREB-2', type: 'torpedo', crew: 2, isLead: false },
+                    ],
+                },
+                {
+                    id: 2, name: 'HAILSTORM FLIGHT', commMode: 'srs-flight',
+                    ships: [
+                        { cs: 'HAIL-1', type: 'gunship', crew: 4, isLead: true,
+                          discordLabel: 'DISCORD:\nHAIL-1 CREW' },
+                        { cs: 'HAIL-2', type: 'gunship', crew: 4, isLead: false,
+                          discordLabel: 'DISCORD:\nHAIL-2 CREW' },
+                    ],
+                },
+            ],
+        },
+        {
+            id: 1, name: 'VFA-15 · VALION', abbr: 'VAL',
+            flights: [
+                {
+                    id: 0, name: 'PEBBLE FLIGHT', commMode: 'discord',
+                    discordLabel: 'DISCORD:\nPEBBLE FLIGHT',
+                    ships: [
+                        { cs: 'PEBBLE-1', type: 'miner-sm', crew: 2, isLead: true  },
+                        { cs: 'PEBBLE-2', type: 'miner-sm', crew: 1, isLead: false },
+                        { cs: 'PEBBLE-3', type: 'miner-sm', crew: 2, isLead: false },
+                        { cs: 'PEBBLE-4', type: 'miner-sm', crew: 1, isLead: false },
+                    ],
+                },
+                {
+                    id: 1, name: 'BOULDER FLIGHT', commMode: 'srs-flight',
+                    ships: [
+                        { cs: 'BOULDER-1', type: 'miner-lg', crew: 4, isLead: true,
+                          discordLabel: 'DISCORD:\nBOULDER-1 CREW' },
+                        { cs: 'BOULDER-2', type: 'miner-lg', crew: 4, isLead: false,
+                          discordLabel: 'DISCORD:\nBOULDER-2 CREW' },
+                    ],
+                },
+                {
+                    id: 2, name: 'CHEVRON FLIGHT', commMode: 'discord',
+                    discordLabel: 'DISCORD:\nCHEVRON FLIGHT',
+                    ships: [
+                        { cs: 'CHEVRON-1', type: 'refuel', crew: 2, isLead: true },
+                    ],
+                },
+            ],
+        },
+    ],
+};
+
+// ── Layout constants ──────────────────────────────────────────────────────────
+const SHIP_W        = 80;
+const SHIP_H        = 42;
+const SHIP_VGAP     = 14;
+
+const DBOX_PAD_X    = 10;
+const DBOX_PAD_TOP  = 8;
+const DBOX_PAD_BTM  = 30;
+const DBOX_H        = DBOX_PAD_TOP + SHIP_H + DBOX_PAD_BTM;
+const DBOX_W        = SHIP_W + DBOX_PAD_X * 2;
+
+const DBOX_VGAP     = 16;
+
+const FLT_PAD_X     = 10;
+const FLT_PAD_TOP   = 24;
+const FLT_PAD_BTM   = 10;
+
+const FLT_COL_GAP   = 32;
+
+const SQN_PAD_X     = 16;
+const SQN_PAD_TOP   = 20;
+const SQN_PAD_BTM   = 14;
+
+const CO_W          = 64;
+const CO_H          = 34;
+
+const SQN_CO_MARGIN = SQN_PAD_TOP + CO_H + 22;
+
+const CAG_W         = 68;
+const CAG_H         = 38;
+const CAG_TOP       = 30;
+const CAG_TO_SQN    = 54;
+
+const SQN_TOP       = CAG_TOP + CAG_H + CAG_TO_SQN;
+
+const SQN_GAP       = 40;
+
+const CANVAS_MARGIN = 30;
+
+const FLT_COL_W = DBOX_W + FLT_PAD_X * 2;
+
+// ── Height helpers ────────────────────────────────────────────────────────────
+function discordFlightBoxH(shipCount) {
+    return DBOX_PAD_TOP
+        + shipCount * SHIP_H
+        + (shipCount - 1) * SHIP_VGAP
+        + DBOX_PAD_BTM;
+}
+
+function srsFlightContentH(shipCount) {
+    return shipCount * DBOX_H + (shipCount - 1) * DBOX_VGAP;
+}
+
+function fltBracketH(flt) {
+    const isSRS = flt.commMode === 'srs-flight';
+    const contentH = isSRS
+        ? srsFlightContentH(flt.ships.length)
+        : discordFlightBoxH(flt.ships.length);
+    return FLT_PAD_TOP + contentH + FLT_PAD_BTM;
+}
+
+function sqnBracketH(sqn) {
+    const maxFltH = Math.max(...sqn.flights.map(fltBracketH));
+    return SQN_CO_MARGIN + maxFltH + SQN_PAD_BTM;
+}
+
+function sqnBracketW(sqn) {
+    return SQN_PAD_X * 2
+        + sqn.flights.length * FLT_COL_W
+        + (sqn.flights.length - 1) * FLT_COL_GAP;
+}
+
+// ── Absolute X positions ──────────────────────────────────────────────────────
+let SQN_LEFT = [];
+
+function computeLayout() {
+    const w0 = sqnBracketW(SCENARIO.squadrons[0]);
+    const w1 = sqnBracketW(SCENARIO.squadrons[1]);
+    const totalW = CANVAS_MARGIN + w0 + SQN_GAP + w1 + CANVAS_MARGIN;
+
+    SQN_LEFT[0] = CANVAS_MARGIN;
+    SQN_LEFT[1] = CANVAS_MARGIN + w0 + SQN_GAP;
+
+    const canvasW = totalW;
+    const canvasH = SQN_TOP + Math.max(sqnBracketH(SCENARIO.squadrons[0]),
+                                        sqnBracketH(SCENARIO.squadrons[1])) + 40;
+    return { canvasW, canvasH, totalW };
+}
+
+function flightColX(si, fi) {
+    return SQN_LEFT[si] + SQN_PAD_X + fi * (FLT_COL_W + FLT_COL_GAP);
+}
+
+function flightBracketY() {
+    return SQN_TOP + SQN_CO_MARGIN;
+}
+
+function shipAbsY_discord(fltBracketTopY, shipIdx) {
+    return fltBracketTopY + FLT_PAD_TOP + DBOX_PAD_TOP + shipIdx * (SHIP_H + SHIP_VGAP);
+}
+
+function shipAbsY_srs(fltBracketTopY, shipIdx) {
+    return fltBracketTopY + FLT_PAD_TOP + shipIdx * (DBOX_H + DBOX_VGAP) + DBOX_PAD_TOP;
+}
+
+// ── DOM state ─────────────────────────────────────────────────────────────────
+const sandbox  = document.getElementById('sandbox');
+const subtitle = document.getElementById('subtitle');
+let domShips = [], domFlights = [], domSqns = [], domCAG = null, discordBoxes = [];
+
+// ── Geometry helpers ──────────────────────────────────────────────────────────
+function getCenter(el) {
+    return {
+        x: parseFloat(el.style.left) + el.offsetWidth  / 2,
+        y: parseFloat(el.style.top)  + el.offsetHeight / 2,
+    };
+}
+function getEdge(fromX, fromY, toEl) {
+    const cx = parseFloat(toEl.style.left) + toEl.offsetWidth  / 2;
+    const cy = parseFloat(toEl.style.top)  + toEl.offsetHeight / 2;
+    const hw = toEl.offsetWidth / 2, hh = toEl.offsetHeight / 2;
+    const dx = fromX - cx, dy = fromY - cy;
+    if (!dx && !dy) return { x: cx, y: cy };
+    const ax = Math.abs(dx), ay = Math.abs(dy);
+    if (ax / hw > ay / hh) return { x: cx + Math.sign(dx) * hw, y: cy + dy * hw / ax };
+    return { x: cx + dx * hh / ay, y: cy + Math.sign(dy) * hh };
+}
+function dist(x1, y1, x2, y2) {
+    return Math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2);
+}
+
+// ── DOM helpers ───────────────────────────────────────────────────────────────
+function makeEl(classes, styles = {}, html = '') {
+    const el = document.createElement('div');
+    el.className = classes;
+    Object.assign(el.style, { opacity: '0', transition: 'all 1.4s ease-in-out', ...styles });
+    if (html) el.innerHTML = html;
+    sandbox.appendChild(el);
+    return el;
+}
+
+function drawLine(x1, y1, x2, y2, color, width, label, duration, dashGap) {
+    const svg = document.getElementById('svg-layer');
+    const len = dist(x1, y1, x2, y2), gap = dashGap || 6;
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    line.setAttribute('x1', x1); line.setAttribute('y1', y1);
+    line.setAttribute('x2', x2); line.setAttribute('y2', y2);
+    line.setAttribute('stroke', color);
+    line.setAttribute('stroke-width', width);
+    line.style.setProperty('--ll', len);
+    line.style.setProperty('--dd', duration + 'ms');
+    line.classList.add('comm-line-draw');
+    svg.appendChild(line);
+    setTimeout(() => {
+        line.classList.remove('comm-line-draw');
+        line.style.removeProperty('--ll');
+        line.style.removeProperty('--dd');
+        line.style.strokeDasharray = gap;
+        line.style.strokeDashoffset = '0';
+        line.style.animation = 'dash 22s linear infinite';
+    }, duration);
+    if (label) {
+        const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        t.setAttribute('x', (x1 + x2) / 2 + 8);
+        t.setAttribute('y', (y1 + y2) / 2 - 7);
+        t.setAttribute('fill', color);
+        t.setAttribute('font-size', '10');
+        t.setAttribute('font-family', 'Courier New, monospace');
+        t.setAttribute('font-weight', 'bold');
+        t.setAttribute('opacity', '0');
+        t.textContent = label;
+        svg.appendChild(t);
+        setTimeout(() => {
+            t.setAttribute('opacity', '0.85');
+            t.style.transition = 'opacity 0.6s ease';
+        }, duration);
+    }
+}
+
+// ── Phase 1 — build DOM ───────────────────────────────────────────────────────
+function initPhase1() {
+    const { canvasW, canvasH } = computeLayout();
+
+    sandbox.style.width  = canvasW + 'px';
+    sandbox.style.height = canvasH + 'px';
+
+    sandbox.innerHTML = `<svg id="svg-layer">
+        <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5"
+                markerWidth="5" markerHeight="5" orient="auto">
+                <path d="M0,0 L10,5 L0,10z" fill="#fff" opacity="0.4"/>
+            </marker>
+        </defs>
+    </svg>`;
+    domShips = []; domFlights = []; domSqns = []; discordBoxes = [];
+
+    // CAG — centred over both squadrons
+    const totalInnerW = (SQN_LEFT[1] + sqnBracketW(SCENARIO.squadrons[1])) - SQN_LEFT[0];
+    const cagX = SQN_LEFT[0] + Math.round(totalInnerW / 2 - CAG_W / 2);
+    domCAG = makeEl('node cag-node', {
+        left: cagX + 'px', top: CAG_TOP + 'px',
+        width: CAG_W + 'px', height: CAG_H + 'px',
+        transition: 'all 1.5s ease-in-out',
+    }, 'CAG');
+
+    SCENARIO.squadrons.forEach((sqn, si) => {
+        const sl = SQN_LEFT[si];
+        const sw = sqnBracketW(sqn);
+        const sh = sqnBracketH(sqn);
+
+        const sqnBracket = makeEl('node sqn-bracket', {
+            left: sl + 'px', top: SQN_TOP + 'px',
+            width: sw + 'px', height: sh + 'px',
+            transition: 'opacity 1.5s ease-in-out',
+        }, `<div class="sqn-label">${sqn.name}</div>`);
+
+        const coEl = makeEl('node sqnco-node', {
+            left: (sl + sw / 2 - CO_W / 2) + 'px',
+            top:  (SQN_TOP + SQN_PAD_TOP) + 'px',
+            width: CO_W + 'px', height: CO_H + 'px',
+            transition: 'all 1.5s ease-in-out',
+        }, sqn.abbr + ' CO');
+
+        domSqns.push({ bracketEl: sqnBracket, coEl, sqnIdx: si });
+
+        sqn.flights.forEach((flt, fi) => {
+            const colX   = flightColX(si, fi);
+            const fltY   = flightBracketY();
+            const bH     = fltBracketH(flt);
+            const isSRS  = flt.commMode === 'srs-flight';
+
+            const fltBracket = makeEl('node flight-bracket', {
+                left:   colX + 'px',
+                top:    fltY + 'px',
+                width:  FLT_COL_W + 'px',
+                height: bH + 'px',
+                transition: 'opacity 1.5s ease-in-out',
+            }, `<div class="flight-label">${flt.name}</div>`);
+
+            domFlights.push({
+                bracketEl: fltBracket,
+                sqnIdx: si, fltIdx: fi,
+                commMode: flt.commMode,
+                colX, fltY, bH,
+            });
+
+            flt.ships.forEach((ship, shi) => {
+                const sx = colX + FLT_PAD_X + DBOX_PAD_X;
+                const sy = isSRS
+                    ? shipAbsY_srs(fltY, shi)
+                    : shipAbsY_discord(fltY, shi);
+
+                const td = SHIP_TYPES[ship.type] || { tag: '[?]', cssClass: '' };
+                const lc = ship.isLead ? 'ship-lead' : '';
+
+                const shipEl = makeEl(
+                    `node ship-node ${td.cssClass} ${lc}`,
+                    { left: sx + 'px', top: sy + 'px',
+                      width: SHIP_W + 'px', height: SHIP_H + 'px' }
+                );
+                shipEl.innerHTML =
+                    `<span style="text-align:center;line-height:1.3;">${ship.cs}<br>` +
+                    `<span style="font-size:0.46rem;opacity:0.65;">${td.tag} ${ship.crew}cr</span></span>`;
+
+                // Crew dots — right of ship
+                if (ship.crew > 1) {
+                    for (let c = 0; c < ship.crew; c++) {
+                        makeEl('crew-dot', {
+                            left: (sx + SHIP_W + 5) + 'px',
+                            top:  (sy + 4 + c * 10) + 'px',
+                            background: ship.isLead ? '#7c2d12' : '#1e293b',
+                            border: `1px solid ${ship.isLead ? '#fb923c' : '#475569'}`,
+                        });
+                    }
+                }
+
+                domShips.push({
+                    el: shipEl,
+                    sqnIdx: si, fltIdx: fi, shipIdx: shi,
+                    isLead: ship.isLead, crew: ship.crew,
+                    type: ship.type, cs: ship.cs,
+                    commMode: flt.commMode,
+                    discordLabel: ship.discordLabel || null,
+                });
+            });
+        });
+    });
+}
+
+// ── Phase 2 — add discord boxes ───────────────────────────────────────────────
+function buildDiscordBoxes() {
+    SCENARIO.squadrons.forEach((sqn, si) => {
+        sqn.flights.forEach((flt, fi) => {
+            const fltShips = domShips.filter(s => s.sqnIdx === si && s.fltIdx === fi);
+            const isSRS    = flt.commMode === 'srs-flight';
+            const colX     = flightColX(si, fi);
+            const fltY     = flightBracketY();
+
+            if (isSRS) {
+                fltShips.forEach((sd, shi) => {
+                    const boxX = colX + FLT_PAD_X;
+                    const boxY = fltY + FLT_PAD_TOP + shi * (DBOX_H + DBOX_VGAP);
+                    const lbl  = sd.discordLabel || `DISCORD:\n${sd.cs} CREW`;
+                    const dBox = document.createElement('div');
+                    dBox.className = 'discord-box';
+                    Object.assign(dBox.style, {
+                        left: boxX + 'px', top: boxY + 'px',
+                        width: DBOX_W + 'px', height: DBOX_H + 'px',
+                        transition: 'opacity 1.2s ease-in-out',
+                    });
+                    dBox.innerHTML = `<div class="discord-label">${lbl}</div>`;
+                    sandbox.appendChild(dBox);
+                    discordBoxes.push({ el: dBox, sqnIdx: si, fltIdx: fi });
+                });
+            } else {
+                const boxX = colX + FLT_PAD_X;
+                const boxY = fltY + FLT_PAD_TOP;
+                const boxH = discordFlightBoxH(flt.ships.length);
+                const lbl  = flt.discordLabel || `DISCORD:\n${flt.name}`;
+                const dBox = document.createElement('div');
+                dBox.className = 'discord-box';
+                Object.assign(dBox.style, {
+                    left: boxX + 'px', top: boxY + 'px',
+                    width: DBOX_W + 'px', height: boxH + 'px',
+                    transition: 'opacity 1.2s ease-in-out',
+                });
+                dBox.innerHTML = `<div class="discord-label">${lbl}</div>`;
+                sandbox.appendChild(dBox);
+                discordBoxes.push({ el: dBox, sqnIdx: si, fltIdx: fi });
+            }
+        });
+    });
+}
+
+function applyPhase2() {
+    domCAG.style.opacity = '1';
+    domSqns.forEach(sd => {
+        sd.bracketEl.style.opacity = '1';
+        sd.coEl.style.opacity      = '1';
+    });
+    domFlights.forEach(fd => { fd.bracketEl.style.opacity = '1'; });
+    domShips.forEach(sd   => { sd.el.style.opacity = '1'; });
+    buildDiscordBoxes();
+}
+
+// ── Main sequence ─────────────────────────────────────────────────────────────
+function run() {
+    initPhase1();
+    subtitle.innerText =
+        'Phase 1 — Building Order of Battle: Ships assembling into Flights...';
+
+    domShips.forEach((sd, i) =>
+        setTimeout(() => sd.el.style.opacity = '1', i * T.shipStagger));
+
+    setTimeout(() => {
+        subtitle.innerText =
+            'Grouping Ships into Flights — ' +
+            'Dagger/Trebuchet/Pebble/Chevron use Discord · ' +
+            'Hailstorm/Boulder use SRS Flight Net.';
+        domFlights.forEach((fd, i) =>
+            setTimeout(() => fd.bracketEl.style.opacity = '1', i * 400));
+    }, T.flightReveal);
+
+    setTimeout(() => {
+        subtitle.innerText = 'Flights consolidated under Squadron COs...';
+        domSqns.forEach((sd, i) => setTimeout(() => {
+            sd.bracketEl.style.opacity = '1';
+            sd.coEl.style.opacity      = '1';
+        }, i * 500));
+    }, T.sqnReveal);
+
+    setTimeout(() => {
+        subtitle.innerText = 'Squadrons report to CAG. Order of Battle confirmed.';
+        domCAG.style.opacity = '1';
+    }, T.cagReveal);
+
+    setTimeout(() => {
+        subtitle.innerText =
+            'Phase 2 — Transitioning to Communications Architecture View...';
+        applyPhase2();
+    }, T.phase2Start);
+
+    // Discord boxes + intra-flight lines
+    setTimeout(() => {
+        subtitle.innerText =
+            'Establishing Discord Voice Channels — ' +
+            'Fighter/Torpedo/Mining(SM)/Refueling share Discord per flight. ' +
+            'Gunship/Mining(LG) use Discord per ship.';
+
+        discordBoxes.forEach((db, i) =>
+            setTimeout(() => db.el.style.opacity = '1', i * 220));
+    }, T.discordStart);
+
+    // Ship → Flight Lead
+    setTimeout(() => {
+        subtitle.innerText =
+            'Linking Ships to Flight Leads — SRS Flight Net (orange): Gunships/Miners(LG).';
+        let li = 0;
+        SCENARIO.squadrons.forEach((sqn, si) => {
+            sqn.flights.forEach((flt, fi) => {
+                const isSRS = flt.commMode === 'srs-flight';
+                if (!isSRS) return; // ← This prevents drawing the lines you circled in green!
+
+                const fltShips = domShips.filter(s => s.sqnIdx === si && s.fltIdx === fi);
+                const leadDom  = fltShips.find(s => s.isLead);
+                if (!leadDom) return;
+                
+                const color  = '#fb923c';
+                const lw     = '1.8';
+
+                fltShips.filter(s => !s.isLead).forEach(sd => {
+                    setTimeout(() => {
+                        const lc = getCenter(leadDom.el);
+                        const sp = getEdge(lc.x, lc.y, sd.el);
+                        const ep = getEdge(getCenter(sd.el).x, getCenter(sd.el).y, leadDom.el);
+                        const lbl = li === 0 ? 'DCS-SRS Flight Net' : '';
+                        drawLine(sp.x, sp.y, ep.x, ep.y, color, lw, lbl, T.flightDur, 5);
+                    }, li * T.flightStagger);
+                    li++;
+                });
+            });
+        });
+    }, T.flightNetStart);
+
+    // Flight Lead → SQN CO
+    setTimeout(() => {
+        subtitle.innerText =
+            'Linking Flight Leads to Squadron COs via DCS-SRS Squadron Net...';
+        let li = 0;
+        SCENARIO.squadrons.forEach((sqn, si) => {
+            const coEl = domSqns[si].coEl;
+            sqn.flights.forEach((flt, fi) => {
+                const fltShips = domShips.filter(s => s.sqnIdx === si && s.fltIdx === fi);
+                const leadDom  = fltShips.find(s => s.isLead);
+                if (!leadDom) return;
+                setTimeout(() => {
+                    const cc = getCenter(coEl);
+                    const sp = getEdge(cc.x, cc.y, leadDom.el);
+                    const ep = getEdge(getCenter(leadDom.el).x, getCenter(leadDom.el).y, coEl);
+                    const lbl = li === 0 ? 'DCS-SRS Squadron Net' : '';
+                    drawLine(sp.x, sp.y, ep.x, ep.y, '#38bdf8', '2', lbl, T.sqnDur, 6);
+                }, li * T.sqnStagger);
+                li++;
+            });
+        });
+    }, T.sqnNetStart);
+
+    // SQN CO → CAG
+    setTimeout(() => {
+        subtitle.innerText =
+            'Linking Squadron COs to CAG via DCS-SRS Air-to-Air Comms...';
+        domSqns.forEach((sq, i) => setTimeout(() => {
+            const cagC = getCenter(domCAG);
+            const sp   = getEdge(cagC.x, cagC.y, sq.coEl);
+            const ep   = getEdge(getCenter(sq.coEl).x, getCenter(sq.coEl).y, domCAG);
+            drawLine(sp.x, sp.y, ep.x, ep.y, '#4ade80', '2.5', '', T.cagDur, 7);
+
+            if (i === 0) {
+                setTimeout(() => {
+                    const svg = document.getElementById('svg-layer');
+                    const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                    t.setAttribute('x', cagC.x - 52);
+                    t.setAttribute('y', cagC.y + CAG_H);
+                    t.setAttribute('fill', '#4ade80');
+                    t.setAttribute('font-size', '10');
+                    t.setAttribute('font-family', 'Courier New, monospace');
+                    t.setAttribute('font-weight', 'bold');
+                    t.setAttribute('opacity', '0.85');
+                    t.textContent = 'DCS-SRS Air-to-Air';
+                    svg.appendChild(t);
+                }, T.cagDur);
+            }
+        }, i * T.cagStagger));
+    }, T.cagNetStart);
+
+    setTimeout(() => {
+        subtitle.innerText =
+            'Communications Architecture Fully Established — ' +
+            'All nets nominal. CVW-8 mission ready.';
+    }, T.doneMsg);
+}
+
+window.onload = run;
+</script>
+</body>
+</html>

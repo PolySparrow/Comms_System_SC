@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Military Hierarchy & Comms Animation</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        hud: {
+                            bg: '#060b13',
+                            card: '#0d1526',
+                            border: '#1e293b',
+                            primary: '#38bdf8',
+                            secondary: '#4ade80',
+                            hostile: '#ef4444',
+                            orange: '#fb923c',
+                        }
+                    },
+                    fontFamily: {
+                        mono: ['Courier New', 'Courier', 'monospace']
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            background-color: #060b13;
+            color: #f8fafc;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            font-family: 'Courier New', Courier, monospace;
+            overflow-x: hidden;
+        }
+
+        .hud-scanlines { position: relative; }
+        .hud-scanlines::after {
+            content: " ";
+            display: block;
+            position: absolute;
+            top: 0; left: 0; bottom: 0; right: 0;
+            background:
+                linear-gradient(rgba(18,16,16,0) 50%, rgba(0,0,0,0.18) 50%),
+                linear-gradient(90deg, rgba(255,0,0,0.03), rgba(0,255,0,0.01), rgba(0,0,255,0.03));
+            background-size: 100% 4px, 6px 100%;
+            pointer-events: none;
+            z-index: 50;
+        }
+
+        .glow-blue  { text-shadow: 0 0 10px rgba(56,189,248,0.7); }
+        .glow-green { text-shadow: 0 0 10px rgba(74,222,128,0.7); }
+        .glow-orange{ text-shadow: 0 0 10px rgba(251,146,60,0.7); }
+
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-track { background: rgba(30,41,59,0.3); }
+        ::-webkit-scrollbar-thumb { background: #38bdf8; border-radius: 2px; }
+
+        header {
+            width: 100%;
+            max-width: 1140px;
+            border-bottom: 1px solid #1e293b;
+            background: rgba(6,11,19,0.7);
+            padding: 14px 20px;
+            border-radius: 6px 6px 0 0;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            margin-bottom: 0;
+        }
+
+        @media(min-width:768px){
+            header { flex-direction: row; align-items: center; justify-content: space-between; }
+        }
+
+        .header-left { display: flex; align-items: center; gap: 12px; }
+
+        .header-pulse {
+            width: 10px; height: 10px;
+            background: #38bdf8;
+            border-radius: 50%;
+            box-shadow: 0 0 8px #38bdf8;
+            animation: blink 2s ease-in-out infinite;
+            flex-shrink: 0;
+        }
+
+        @keyframes blink {
+            0%,100% { opacity:1; }
+            50%      { opacity:0.3; }
+        }
+
+        .header-title {
+            font-size: 1rem;
+            font-weight: 700;
+            letter-spacing: 3px;
+            text-transform: uppercase;
+            color: #38bdf8;
+            text-shadow: 0 0 10px rgba(56,189,248,0.6);
+        }
+
+        .header-sub {
+            font-size: 0.65rem;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            color: #475569;
+            margin-top: 2px;
+        }
+
+        .header-meta {
+            display: flex;
+            gap: 20px;
+            font-size: 0.68rem;
+            color: #475569;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .header-meta .val       { color: #38bdf8; }
+        .header-meta .val-green { color: #4ade80; animation: blink 2s ease-in-out infinite; }
+        .header-meta .val-amber { color: #f59e0b; }
+
+        .sandbox-wrap {
+            width: 100%;
+            max-width: 1140px;
+            border: 1px solid #1e293b;
+            border-top: none;
+            border-radius: 0 0 6px 6px;
+            background: #060b13;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .sandbox-wrap::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background-image:
+                linear-gradient(rgba(56,189,248,0.04) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(56,189,248,0.04) 1px, transparent 1px);
+            background-size: 40px 40px;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        .sandbox {
+            position: relative;
+            width: 1100px;
+            height: 650px;
+            z-index: 2;
+        }
+
+        svg {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+            z-index: 2;
+        }
+
+        .node {
+            position: absolute;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 3px;
+            font-weight: 700;
+            font-size: 0.7rem;
+            transition: all 1.5s ease-in-out;
+            border: 1px solid rgba(255,255,255,0.08);
+            font-family: 'Courier New', monospace;
+            letter-spacing: 0.5px;
+			z-index: 5;
+        }
+
+        .trooper {
+            width: 20px; height: 20px;
+            background-color: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 50%;
+            font-size: 0.55rem;
+            color: #64748b;
+        }
+
+        .ftl-node {
+            background-color: #7c2d12 !important;
+            border: 1px solid #fb923c !important;
+            color: #fb923c !important;
+            box-shadow: 0 0 8px rgba(251,146,60,0.5);
+            font-size: 0.6rem;
+        }
+
+        .fireteam {
+            border: 1px dashed rgba(74,222,128,0.35);
+            background-color: rgba(74,222,128,0.02);
+            padding: 5px;
+        }
+
+        .fireteam-label {
+            position: absolute;
+            top: -18px; left: 5px;
+            color: #4ade80;
+            font-size: 0.62rem;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            text-shadow: 0 0 8px rgba(74,222,128,0.5);
+        }
+
+        .squad {
+            border: 1px solid rgba(56,189,248,0.3);
+            background-color: rgba(56,189,248,0.02);
+        }
+
+        .squad-label {
+            position: absolute;
+            top: -18px; left: 5px;
+            color: #38bdf8;
+            font-size: 0.7rem;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            text-shadow: 0 0 8px rgba(56,189,248,0.5);
+        }
+
+        .sl-node {
+            position: absolute;
+            background-color: #0c2033;
+            border: 1px solid #38bdf8;
+            color: #38bdf8;
+            width: 30px; height: 30px;
+            border-radius: 3px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 0.72rem;
+            box-shadow: 0 0 12px rgba(56,189,248,0.4);
+            transition: all 1.5s ease-in-out;
+            opacity: 0;
+            font-family: 'Courier New', monospace;
+            letter-spacing: 1px;
+        }
+
+        .pl-node {
+            position: absolute;
+            background-color: #052e16;
+            border: 1px solid #4ade80;
+            color: #4ade80;
+            width: 34px; height: 34px;
+            border-radius: 3px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 0.78rem;
+            box-shadow: 0 0 14px rgba(74,222,128,0.5);
+            transition: all 1.5s ease-in-out;
+            opacity: 0;
+            font-family: 'Courier New', monospace;
+            letter-spacing: 1px;
+        }
+
+        .discord-box {
+            position: absolute;
+            border: 1px solid rgba(88,101,242,0.5);
+            background-color: rgba(88,101,242,0.04);
+            border-radius: 4px;
+            transition: all 1.5s ease-in-out;
+            opacity: 0;
+            pointer-events: none;
+            box-shadow: 0 0 10px rgba(88,101,242,0.15);
+        }
+
+        .discord-label {
+            position: absolute;
+            bottom: 4px; right: 8px;
+            color: #818cf8;
+            font-weight: 700;
+            font-size: 0.6rem;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            text-shadow: 0 0 6px rgba(129,140,248,0.6);
+        }
+
+        /* Animated dashed flow on comm lines */
+        .comm-line {
+            stroke-dasharray: 6;
+            animation: dash 25s linear infinite;
+        }
+
+        @keyframes dash {
+            to { stroke-dashoffset: -1000; }
+        }
+
+        /* Draw-in animation for comm lines using stroke-dashoffset */
+        .comm-line-draw {
+            stroke-dasharray: var(--line-length, 2000);
+            stroke-dashoffset: var(--line-length, 2000);
+            animation:
+                drawIn var(--draw-duration, 1s) ease-out forwards,
+                dash 25s linear infinite var(--draw-duration, 1s);
+        }
+
+        @keyframes drawIn {
+            to { stroke-dashoffset: 0; }
+        }
+
+        .subtitle-bar {
+            width: 100%;
+            max-width: 1140px;
+            margin-top: 12px;
+            background: #0d1526;
+            border: 1px solid #1e293b;
+            border-radius: 4px;
+            padding: 10px 16px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 0.72rem;
+            color: #94a3b8;
+            letter-spacing: 0.5px;
+        }
+
+        .subtitle-bar::before {
+            content: '▶';
+            color: #38bdf8;
+            font-size: 0.55rem;
+            flex-shrink: 0;
+        }
+
+        #subtitle { color: #4ade80; text-shadow: 0 0 8px rgba(74,222,128,0.5); }
+
+        .legend {
+            width: 100%;
+            max-width: 1140px;
+            margin-top: 10px;
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: #0d1526;
+            border: 1px solid #1e293b;
+            border-radius: 4px;
+            padding: 6px 14px;
+            font-size: 0.68rem;
+            color: #64748b;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .legend-dot {
+            width: 10px; height: 10px;
+            border-radius: 2px;
+            flex-shrink: 0;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="header-left">
+            <div class="header-pulse"></div>
+            <div>
+                <div class="header-title">Tactical OOB &amp; Communications</div>
+                <div class="header-sub">Platoon Structure · Squad Nets · Fireteam Channels</div>
+            </div>
+        </div>
+        <div class="header-meta">
+            <div>SYSTEM: <span class="val">OOB VISUALIZER v1.0</span></div>
+            <div>STATUS: <span class="val-green">ANIMATION ACTIVE</span></div>
+            <div>ELEMENT: <span class="val-amber">3SQD / 9FT / 27 TROOPERS</span></div>
+        </div>
+    </header>
+
+    <div class="sandbox-wrap hud-scanlines">
+        <div class="sandbox" id="sandbox"></div>
+    </div>
+
+    <div class="subtitle-bar">
+        SITREP: <span id="subtitle">Initializing systems...</span>
+    </div>
+
+    <div class="legend">
+        <div class="legend-item">
+            <div class="legend-dot" style="background:#1e293b;border:1px solid #334155;border-radius:50%;"></div>
+            Trooper
+        </div>
+        <div class="legend-item">
+            <div class="legend-dot" style="background:#7c2d12;border:1px solid #fb923c;box-shadow:0 0 6px rgba(251,146,60,0.4);"></div>
+            Fireteam Lead (FTL)
+        </div>
+        <div class="legend-item">
+            <div class="legend-dot" style="background:#0c2033;border:1px solid #38bdf8;box-shadow:0 0 6px rgba(56,189,248,0.4);"></div>
+            Squad Leader (SL)
+        </div>
+        <div class="legend-item">
+            <div class="legend-dot" style="background:#052e16;border:1px solid #4ade80;box-shadow:0 0 6px rgba(74,222,128,0.4);"></div>
+            Platoon Leader (PL)
+        </div>
+        <div class="legend-item">
+            <div class="legend-dot" style="background:rgba(88,101,242,0.15);border:1px solid rgba(88,101,242,0.5);box-shadow:0 0 6px rgba(88,101,242,0.3);border-radius:2px;"></div>
+            Discord Voice Channel
+        </div>
+        <div class="legend-item">
+            <div class="legend-dot" style="background:rgba(244,63,94,0.15);border:1px solid rgba(244,63,94,0.5);border-radius:2px;"></div>
+            DCS-SRS Squad Net
+        </div>
+        <div class="legend-item">
+            <div class="legend-dot" style="background:rgba(168,85,247,0.15);border:1px solid rgba(168,85,247,0.5);border-radius:2px;"></div>
+            DCS-SRS PLT Net
+        </div>
+    </div>
+
+<script>
+    // ═══════════════════════════════════════════════════════════════
+    //  TIMING CONFIGURATION  — adjust any value (milliseconds)
+    // ═══════════════════════════════════════════════════════════════
+    const TIMING = {
+        // Phase 1 — OOB build-up
+        fireteamRevealStagger : 1000,  // delay between each FT appearing
+        squadsReveal          : 10000, // when squad brackets + SLs fade in
+        platoonReveal         : 12000, // when PL fades in
+        // Phase 2 — comms network
+        phase2Start           : 18000, // transition to comms layout
+        discordBoxesStart     : 20000, // Discord channel boxes appear
+        squadNetsStart        : 23000, // FTL → SL lines draw in
+        pltNetStart           : 26000, // SL → PL lines draw in
+        completedMessage      : 30000, // final status message
+
+        // Draw durations for animated lines (ms)
+        discordLineDuration   : 1200,
+        squadNetLineDuration  : 1800,
+        pltNetLineDuration    : 2200,
+
+        // Stagger between individual lines within a phase (ms)
+        discordLineStagger    : 200,
+        squadNetLineStagger   : 600,
+        pltNetLineStagger     : 800,
+    };
+    // ═══════════════════════════════════════════════════════════════
+
+    const sandbox  = document.getElementById('sandbox');
+    const subtitle = document.getElementById('subtitle');
+
+    let elements = {
+        platoonLeader : null,
+        squads        : [],
+        fireteams     : [],
+        troopers      : [],
+        discordBoxes  : []
+    };
+
+    const totalSquads    = 3;
+    const ftPerSquad     = 3;
+    const troopersPerFT  = 4;
+    const ftNames        = ['A', 'B', 'C'];
+
+    // ── DOM SETUP ────────────────────────────────────────────────
+    function initStructure() {
+        sandbox.innerHTML = `<svg id="svg-layer">
+            <defs>
+                <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
+                    markerWidth="6" markerHeight="6" orient="auto">
+                    <path d="M 0 0 L 10 5 L 0 10 z" fill="#fff" opacity="0.5"/>
+                </marker>
+                <marker id="arrow-start" viewBox="0 0 10 10" refX="1" refY="5"
+                    markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 0 L 10 5 L 0 10 z" fill="#fff" opacity="0.5"/>
+                </marker>
+            </defs>
+        </svg>`;
+
+        elements = { platoonLeader: null, squads: [], fireteams: [], troopers: [], discordBoxes: [] };
+
+        // PL
+        const pl = document.createElement('div');
+        pl.className = 'pl-node';
+        pl.innerText = 'PL';
+        pl.style.left = '534px';
+        pl.style.top  = '25px';
+        sandbox.appendChild(pl);
+        elements.platoonLeader = pl;
+
+        for (let s = 0; s < totalSquads; s++) {
+            const squadDiv = document.createElement('div');
+            squadDiv.className = 'node squad';
+            squadDiv.innerHTML = `<div class="squad-label">Squad ${s + 1}</div>`;
+            sandbox.appendChild(squadDiv);
+
+            const sl = document.createElement('div');
+            sl.className = 'sl-node';
+            sl.innerText = `SL${s + 1}`;
+            sandbox.appendChild(sl);
+
+            elements.squads.push({ el: squadDiv, sl, index: s });
+
+            for (let f = 0; f < ftPerSquad; f++) {
+                const ftDiv = document.createElement('div');
+                ftDiv.className = 'node fireteam';
+                ftDiv.innerHTML = `<div class="fireteam-label">Team ${ftNames[f]}</div>`;
+                sandbox.appendChild(ftDiv);
+
+                const ftId = s * 3 + f;
+                elements.fireteams.push({ el: ftDiv, squadIndex: s, index: ftId, subIndex: f, ftl: null });
+
+                for (let t = 0; t < troopersPerFT; t++) {
+                    const trooper = document.createElement('div');
+                    trooper.className = 'node trooper';
+                    if (t === 0) {
+                        trooper.classList.add('ftl-node');
+                        trooper.innerText = 'L';
+                    }
+                    sandbox.appendChild(trooper);
+                    elements.troopers.push({ el: trooper, squadIndex: s, ftIndex: ftId, isLead: t === 0 });
+                }
+            }
+        }
+    }
+	
+    // ── PHASE 1 LAYOUT (spread out per squad column) ─────────────
+    function applyLayoutPhase1() {
+        elements.squads.forEach((sq, sIdx) => {
+            sq.el.style.left    = `${40 + sIdx * 350}px`;
+            sq.el.style.top     = '140px';
+            sq.el.style.width   = '320px';
+            sq.el.style.height  = '460px';
+            sq.el.style.opacity = '0';
+
+            sq.sl.style.left    = `${186 + sIdx * 350}px`;
+            sq.sl.style.top     = '160px';
+            sq.sl.style.opacity = '0';
+        });
+
+        elements.fireteams.forEach((ft) => {
+            ft.el.style.left    = `${55 + ft.squadIndex * 350}px`;
+            ft.el.style.top     = `${215 + ft.subIndex * 120}px`;
+            ft.el.style.width   = '290px';
+            ft.el.style.height  = '100px';
+            ft.el.style.opacity = '0';
+        });
+
+        const ftCounters = {};
+        elements.troopers.forEach((tr) => {
+            const ftId = tr.ftIndex;
+            if (!ftCounters[ftId]) ftCounters[ftId] = 0;
+            const tIdx  = ftCounters[ftId];
+            const ftObj = elements.fireteams[ftId];
+
+            tr.el.style.left    = `${55 + tr.squadIndex * 350 + 15 + tIdx * 65}px`;
+            tr.el.style.top     = `${215 + ftObj.subIndex * 120 + 40}px`;
+            tr.el.style.opacity = '0';
+
+            if (tr.isLead) elements.fireteams[ftId].ftl = tr.el;
+            ftCounters[ftId]++;
+        });
+    }
+
+    // ── PHASE 2 LAYOUT (comms network view) ──────────────────────
+    function applyLayoutPhase2() {
+        elements.squads.forEach(sq => {
+            sq.el.style.opacity = '0';
+            sq.sl.style.left    = `${220 + sq.index * 330}px`;
+            sq.sl.style.top     = '250px';
+            sq.sl.style.opacity = '1';
+        });
+
+        elements.platoonLeader.style.opacity = '1';
+        elements.platoonLeader.style.left    = '550px';
+        elements.platoonLeader.style.top     = '100px';
+
+        elements.fireteams.forEach((ft) => {
+            ft.el.style.left    = `${55 + ft.squadIndex * 350 + 15}px`;
+            ft.el.style.top     = `${410 + ft.subIndex * 75}px`;
+            ft.el.style.width   = '290px';
+            ft.el.style.height  = '50px';
+            ft.el.style.opacity = '1';
+        });
+
+        const ftCounters = {};
+        elements.troopers.forEach((tr) => {
+            const ftId = tr.ftIndex;
+            if (!ftCounters[ftId]) ftCounters[ftId] = 0;
+            const tIdx = ftCounters[ftId];
+            const ftEl = elements.fireteams[ftId].el;
+
+            tr.el.style.left    = `${parseInt(ftEl.style.left) + 15 + tIdx * 65}px`;
+            tr.el.style.top     = `${parseInt(ftEl.style.top) + 15}px`;
+            tr.el.style.opacity = '1';
+            ftCounters[ftId]++;
+        });
+
+        // Spawn Discord boxes (initially hidden; revealed in a later step)
+        elements.fireteams.forEach((ft) => {
+            const dBox = document.createElement('div');
+            dBox.className = 'discord-box';
+            dBox.style.left   = `${parseInt(ft.el.style.left) - 5}px`;
+            dBox.style.top    = `${parseInt(ft.el.style.top) - 5}px`;
+            dBox.style.width  = `${parseInt(ft.el.style.width) + 10}px`;
+            dBox.style.height = `${parseInt(ft.el.style.height) + 10}px`;
+            dBox.innerHTML    = `<div class="discord-label">Discord: SQ${ft.squadIndex + 1} – Team ${ftNames[ft.subIndex]}</div>`;
+            sandbox.appendChild(dBox);
+            elements.discordBoxes.push(dBox);
+        });
+    }
+
+    // ── HELPERS ───────────────────────────────────────────────────
+	/**
+	 * Given a source center point and a target element, returns the point
+	 * on the target element's border that the line should terminate at.
+	 * Also works in reverse for the start point on the source element.
+	 */
+	function getEdgePoint(fromX, fromY, toEl) {
+		const cx = parseInt(toEl.style.left) + toEl.offsetWidth  / 2;
+		const cy = parseInt(toEl.style.top)  + toEl.offsetHeight / 2;
+		const hw = toEl.offsetWidth  / 2;
+		const hh = toEl.offsetHeight / 2;
+
+		const dx = fromX - cx;
+		const dy = fromY - cy;
+
+		if (dx === 0 && dy === 0) return { x: cx, y: cy };
+
+		// Find which edge the line crosses first (left/right vs top/bottom)
+		const absDx = Math.abs(dx);
+		const absDy = Math.abs(dy);
+
+		let x, y;
+		if (absDx / hw > absDy / hh) {
+			// Hits left or right edge
+			x = cx + Math.sign(dx) * hw;
+			y = cy + dy * (hw / absDx);
+		} else {
+			// Hits top or bottom edge
+			y = cy + Math.sign(dy) * hh;
+			x = cx + dx * (hh / absDy);
+		}
+
+		return { x, y };
+	}
+    function getCenter(el) {
+        return {
+            x: parseInt(el.style.left) + el.offsetWidth  / 2,
+            y: parseInt(el.style.top)  + el.offsetHeight / 2
+        };
+    }
+
+    function dist(x1, y1, x2, y2) {
+        return Math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2);
+    }
+
+    /**
+     * Draw a line that animates from (x1,y1) → (x2,y2).
+     * Uses stroke-dashoffset trick so the line visually "travels"
+     * from source to target over `duration` ms.
+     */
+    function drawAnimatedLine(x1, y1, x2, y2, color, thickness, label, biDir, duration) {
+    const svg    = document.getElementById('svg-layer');
+    const length = dist(x1, y1, x2, y2);
+    const dur    = `${duration}ms`;
+
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    line.setAttribute('x1', x1);
+    line.setAttribute('y1', y1);
+    line.setAttribute('x2', x2);
+    line.setAttribute('y2', y2);
+    line.setAttribute('stroke', color);
+    line.setAttribute('stroke-width', thickness);
+    //line.setAttribute('marker-end', 'url(#arrow)');
+    //if (biDir) line.setAttribute('marker-start', 'url(#arrow-start)');
+
+    line.style.setProperty('--line-length', length);
+    line.style.setProperty('--draw-duration', dur);
+    line.classList.add('comm-line-draw');
+
+    svg.appendChild(line);
+
+    // Once the draw animation completes, swap to the flowing dash style
+    setTimeout(() => {
+        // Remove draw animation classes/styles
+        line.classList.remove('comm-line-draw');
+        line.style.removeProperty('--line-length');
+        line.style.removeProperty('--draw-duration');
+
+        // Reset dasharray and offset, then apply the flowing comm-line style
+        line.style.strokeDasharray = '6';
+        line.style.strokeDashoffset = '0';
+        line.style.animation = 'dash 25s linear infinite';
+    }, duration);
+
+    if (label) {
+        const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        text.setAttribute('x', (x1 + x2) / 2 + 12);
+        text.setAttribute('y', (y1 + y2) / 2 - 6);
+        text.setAttribute('fill', color);
+        text.setAttribute('font-size', '10px');
+        text.setAttribute('font-family', 'Courier New, monospace');
+        text.setAttribute('font-weight', 'bold');
+        text.setAttribute('letter-spacing', '0.5');
+        text.setAttribute('opacity', '0');
+        text.textContent = label;
+        svg.appendChild(text);
+
+        setTimeout(() => {
+            text.setAttribute('opacity', '1');
+            text.style.transition = 'opacity 0.6s ease';
+        }, duration);
+    }
+}
+
+    // ── MAIN SEQUENCE ─────────────────────────────────────────────
+    function startFullAutomation() {
+        initStructure();
+        applyLayoutPhase1();
+
+        // ── Phase 1a: fireteams appear one by one ─────────────────
+        subtitle.innerText = 'Phase 1: Splitting Squads into Teams A, B, and C (4 Troopers each)...';
+
+        elements.fireteams.forEach((ft, idx) => {
+            setTimeout(() => {
+                ft.el.style.opacity = '1';
+                elements.troopers
+                    .filter(t => t.ftIndex === ft.index)
+                    .forEach(t => t.el.style.opacity = '1');
+            }, idx * TIMING.fireteamRevealStagger);
+        });
+
+        // ── Phase 1b: squad brackets + SLs ───────────────────────
+        setTimeout(() => {
+            subtitle.innerText = 'Grouping Teams A, B, C under Squad Leaders...';
+            elements.squads.forEach(sq => {
+                sq.el.style.opacity = '1';
+                sq.sl.style.opacity = '1';
+            });
+        }, TIMING.squadsReveal);
+
+        // ── Phase 1c: PL ──────────────────────────────────────────
+        setTimeout(() => {
+            subtitle.innerText = 'Squads consolidated under Platoon Leader. OOB confirmed.';
+            elements.platoonLeader.style.opacity = '1';
+        }, TIMING.platoonReveal);
+
+        // ── Phase 2: comms layout ─────────────────────────────────
+        setTimeout(() => {
+            subtitle.innerText = 'Phase 2: Transitioning to Comms Network View...';
+            applyLayoutPhase2();
+        }, TIMING.phase2Start);
+
+        // ── Discord boxes + intra-team lines ─────────────────────
+        setTimeout(() => {
+            subtitle.innerText = 'Establishing Discord Voice Channels for each Fire Team...';
+
+            elements.discordBoxes.forEach((dBox, i) => {
+                setTimeout(() => { dBox.style.opacity = '1'; }, i * 300);
+            });
+
+            let lineIdx = 0;
+            elements.fireteams.forEach((ft) => {
+                const ftTroopers = elements.troopers.filter(t => t.ftIndex === ft.index);
+                const centers    = ftTroopers.map(t => getCenter(t.el));
+
+                for (let i = 0; i < centers.length - 1; i++) {
+                    const delay = lineIdx * TIMING.discordLineStagger;
+                    setTimeout(() => {
+                        drawAnimatedLine(
+                            centers[i].x, centers[i].y,
+                            centers[i + 1].x, centers[i + 1].y,
+                            '#5865F2', '1', '', true,
+                            TIMING.discordLineDuration
+                        );
+                    }, delay);
+                    lineIdx++;
+                }
+            });
+        }, TIMING.discordBoxesStart);
+
+        // ── FTL → SL Squad Net lines ──────────────────────────────────────────
+		setTimeout(() => {
+			subtitle.innerText = 'Linking Fire Team Leads to Squad Leaders via DCS-SRS Squad Net...';
+
+			elements.fireteams.forEach((ft, idx) => {
+				setTimeout(() => {
+					const ftlCenter = getCenter(ft.ftl);
+					const sl        = elements.squads.find(s => s.index === ft.squadIndex).sl;
+					const slCenter  = getCenter(sl);
+
+					// Start at edge of FTL trooper circle, end at edge of SL box
+					const startPt = getEdgePoint(slCenter.x, slCenter.y, ft.ftl);
+					const endPt   = getEdgePoint(ftlCenter.x, ftlCenter.y, sl);
+					const label   = ft.index === 4 ? 'DCS-SRS Squad Net' : '';
+
+					drawAnimatedLine(
+						startPt.x, startPt.y,
+						endPt.x,   endPt.y,
+						'#f43f5e', '1.8', label, true,
+						TIMING.squadNetLineDuration
+					);
+				}, idx * TIMING.squadNetLineStagger);
+			});
+		}, TIMING.squadNetsStart);
+
+		// ── SL → PL Platoon Net lines ─────────────────────────────────────────
+		setTimeout(() => {
+			subtitle.innerText = 'Linking Squad Leaders to Platoon Leader via DCS-SRS PLT Net...';
+
+			const pl = elements.platoonLeader;
+			const plCenter = getCenter(pl);
+
+			elements.squads.forEach((sq, idx) => {
+				setTimeout(() => {
+					const slCenter = getCenter(sq.sl);
+
+					// Start at edge of SL box, end at edge of PL box
+					const startPt = getEdgePoint(plCenter.x, plCenter.y, sq.sl);
+					const endPt   = getEdgePoint(slCenter.x,  slCenter.y, pl);
+					const label   = sq.index === 1 ? 'DCS-SRS PLT Net' : '';
+
+					drawAnimatedLine(
+						startPt.x, startPt.y,
+						endPt.x,   endPt.y,
+						'#a855f7', '2.5', label, true,
+						TIMING.pltNetLineDuration
+					);
+				}, idx * TIMING.pltNetLineStagger);
+			});
+		}, TIMING.pltNetStart);
+
+        // ── Done ──────────────────────────────────────────────────
+        setTimeout(() => {
+            subtitle.innerText = 'Communications Architecture Map Fully Established. All nets nominal.';
+        }, TIMING.completedMessage);
+    }
+
+    window.onload = startFullAutomation;
+</script>
+</body>
+</html>

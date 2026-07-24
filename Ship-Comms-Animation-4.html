@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IDRIS — Ship Command & Comms Architecture</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            background-color: #060b13;
+            color: #f8fafc;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            font-family: 'Courier New', Courier, monospace;
+            overflow-x: auto;
+        }
+
+        .hud-scanlines { position: relative; }
+        .hud-scanlines::after {
+            content: " ";
+            display: block;
+            position: absolute;
+            top: 0; left: 0; bottom: 0; right: 0;
+            background:
+                linear-gradient(rgba(18,16,16,0) 50%, rgba(0,0,0,0.18) 50%),
+                linear-gradient(90deg, rgba(255,0,0,0.03), rgba(0,255,0,0.01), rgba(0,0,255,0.03));
+            background-size: 100% 4px, 6px 100%;
+            pointer-events: none;
+            z-index: 50;
+        }
+
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-track { background: rgba(30,41,59,0.3); }
+        ::-webkit-scrollbar-thumb { background: #38bdf8; border-radius: 2px; }
+
+        header {
+            width: 100%;
+            max-width: 1500px;
+            border-bottom: 1px solid #1e293b;
+            background: rgba(6,11,19,0.7);
+            padding: 14px 20px;
+            border-radius: 6px 6px 0 0;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        @media(min-width:768px){
+            header { flex-direction: row; align-items: center; justify-content: space-between; }
+        }
+
+        .header-left { display: flex; align-items: center; gap: 12px; }
+        .header-pulse {
+            width: 10px; height: 10px;
+            background: #fb923c; border-radius: 50%;
+            box-shadow: 0 0 8px #fb923c;
+            animation: blink 2s ease-in-out infinite; flex-shrink: 0;
+        }
+        @keyframes blink { 0%,100%{opacity:1;} 50%{opacity:0.3;} }
+
+        .header-title {
+            font-size: 1rem; font-weight: 700; letter-spacing: 3px;
+            text-transform: uppercase; color: #fb923c;
+            text-shadow: 0 0 10px rgba(251,146,60,0.6);
+        }
+        .header-sub {
+            font-size: 0.65rem; text-transform: uppercase;
+            letter-spacing: 2px; color: #475569; margin-top: 2px;
+        }
+        .header-meta {
+            display: flex; gap: 20px; font-size: 0.68rem;
+            color: #475569; text-transform: uppercase;
+            letter-spacing: 1px; flex-wrap: wrap;
+        }
+        .header-meta .val       { color: #fb923c; }
+        .header-meta .val-green { color: #4ade80; animation: blink 2s ease-in-out infinite; }
+        .header-meta .val-amber { color: #f59e0b; }
+
+        .sandbox-wrap {
+            width: 100%;
+            max-width: 1500px;
+            border: 1px solid #1e293b; border-top: none;
+            border-radius: 0 0 6px 6px;
+            background: #060b13;
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+        }
+        .sandbox-wrap::before {
+            content: ''; position: absolute; inset: 0;
+            background-image:
+                linear-gradient(rgba(251,146,60,0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(251,146,60,0.03) 1px, transparent 1px);
+            background-size: 40px 40px; pointer-events: none; z-index: 1;
+        }
+
+        .sandbox {
+            position: relative;
+            flex-shrink: 0;
+            z-index: 2;
+        }
+
+        svg {
+            position: absolute; top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none; z-index: 2;
+        }
+
+        .node {
+            position: absolute;
+            display: flex; align-items: center; justify-content: center;
+            border-radius: 3px; font-weight: 700;
+            font-family: 'Courier New', monospace; letter-spacing: 0.5px;
+            text-align: center; line-height: 1.35;
+            transition: opacity 1.4s ease-in-out;
+			z-index: 5;
+        }
+
+        .node-coxo {
+            background: #0a0a1a;
+            border: 2px solid #facc15;
+            color: #facc15;
+            box-shadow: 0 0 16px rgba(250,204,21,0.5);
+            font-size: 0.72rem;
+        }
+        .node-nav {
+            background: #0d1526;
+            border: 1px solid #38bdf8;
+            color: #7dd3fc;
+            box-shadow: 0 0 8px rgba(56,189,248,0.25);
+            font-size: 0.58rem;
+        }
+        .node-weps-officer {
+            background: #1a0808;
+            border: 1px solid #ef4444;
+            color: #fca5a5;
+            box-shadow: 0 0 8px rgba(239,68,68,0.25);
+            font-size: 0.58rem;
+        }
+        .node-turret {
+            background: #110606;
+            border: 1px solid #991b1b;
+            color: #fca5a5;
+            font-size: 0.5rem;
+        }
+        .node-eng {
+            background: #0d1300;
+            border: 1px solid #f97316;
+            color: #fdba74;
+            box-shadow: 0 0 8px rgba(249,115,22,0.25);
+            font-size: 0.58rem;
+        }
+        .node-mech {
+            background: #080d00;
+            border: 1px solid #78350f;
+            color: #fcd34d;
+            font-size: 0.5rem;
+        }
+        .node-cag {
+            background: #031a0d;
+            border: 1px solid #4ade80;
+            color: #4ade80;
+            box-shadow: 0 0 12px rgba(74,222,128,0.4);
+            font-size: 0.58rem;
+        }
+        .node-atc {
+            background: #021209;
+            border: 1px solid #166534;
+            color: #86efac;
+            font-size: 0.5rem;
+        }
+        .node-med {
+            background: #0d0820;
+            border: 1px solid #a78bfa;
+            color: #c4b5fd;
+            box-shadow: 0 0 8px rgba(167,139,250,0.25);
+            font-size: 0.58rem;
+        }
+        .node-medic {
+            background: #060410;
+            border: 1px solid #4c1d95;
+            color: #c4b5fd;
+            font-size: 0.5rem;
+        }
+
+        .section-box {
+            position: absolute;
+            border-radius: 5px;
+            transition: opacity 1.4s ease-in-out;
+            opacity: 0;
+        }
+        .section-box .sec-label {
+            position: absolute;
+            top: 8px; left: 10px;
+            font-size: 0.56rem; font-weight: 700;
+            text-transform: uppercase; letter-spacing: 1.8px;
+            font-family: 'Courier New', monospace;
+            white-space: nowrap;
+        }
+
+        .sec-bridge {
+            border: 1px solid rgba(56,189,248,0.35);
+            background: rgba(56,189,248,0.02);
+        }
+        .sec-weps {
+            border: 1px solid rgba(239,68,68,0.4);
+            background: rgba(239,68,68,0.025);
+        }
+        .sec-eng {
+            border: 1px solid rgba(249,115,22,0.4);
+            background: rgba(249,115,22,0.025);
+        }
+        .sec-med {
+            border: 1px solid rgba(167,139,250,0.4);
+            background: rgba(167,139,250,0.025);
+        }
+        .sec-cag {
+            border: 1px solid rgba(74,222,248,0.35);
+            background: rgba(74,222,128,0.015);
+        }
+
+        .discord-box {
+            position: absolute;
+            border: 1px solid rgba(88,101,242,0.6);
+            background: rgba(88,101,242,0.06);
+            border-radius: 4px;
+            transition: opacity 1.2s ease-in-out;
+            opacity: 0;
+            pointer-events: none;
+            box-shadow: 0 0 12px rgba(88,101,242,0.1);
+        }
+        .discord-label {
+            position: absolute;
+            bottom: 6px; left: 0; right: 0;
+            text-align: center;
+            color: #818cf8; font-size: 0.47rem; font-weight: 700;
+            letter-spacing: 0.8px; text-transform: uppercase;
+            text-shadow: 0 0 6px rgba(129,140,248,0.5);
+            font-family: 'Courier New', monospace;
+            line-height: 1.6;
+            white-space: pre;
+        }
+
+        .comm-line-draw {
+            stroke-dasharray: var(--ll, 2000);
+            stroke-dashoffset: var(--ll, 2000);
+            animation:
+                drawIn var(--dd, 1s) ease-out forwards,
+                dash 22s linear infinite var(--dd, 1s);
+        }
+        @keyframes drawIn { to { stroke-dashoffset: 0; } }
+        @keyframes dash   { to { stroke-dashoffset: -1000; } }
+
+        .subtitle-bar {
+            width: 100%; max-width: 1500px; margin-top: 12px;
+            background: #0d1526; border: 1px solid #1e293b;
+            border-radius: 4px; padding: 10px 16px;
+            display: flex; align-items: center; gap: 10px;
+            font-size: 0.72rem; color: #94a3b8; letter-spacing: 0.5px;
+        }
+        .subtitle-bar::before {
+            content: '▶'; color: #fb923c; font-size: 0.55rem; flex-shrink: 0;
+        }
+        #subtitle { color: #4ade80; text-shadow: 0 0 8px rgba(74,222,128,0.5); }
+
+        .legend {
+            width: 100%; max-width: 1500px;
+            margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap;
+        }
+        .legend-item {
+            display: flex; align-items: center; gap: 8px;
+            background: #0d1526; border: 1px solid #1e293b;
+            border-radius: 4px; padding: 6px 12px;
+            font-size: 0.65rem; color: #64748b;
+            text-transform: uppercase; letter-spacing: 1px;
+        }
+        .ld {
+            width: 26px; height: 13px; border-radius: 2px; flex-shrink: 0;
+        }
+        .lline {
+            width: 26px; height: 2px; flex-shrink: 0; border-radius: 1px;
+            background: repeating-linear-gradient(
+                90deg, var(--lc) 0, var(--lc) 4px, transparent 4px, transparent 8px
+            );
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="header-left">
+        <div class="header-pulse"></div>
+        <div>
+            <div class="header-title">
+                IDRIS-M Frigate — Command &amp; Comms Architecture
+            </div>
+            <div class="header-sub">
+                Bridge · Weapons · Engineering · Medical · CAG · ATC
+            </div>
+        </div>
+    </div>
+    <div class="header-meta">
+        <div>HULL: <span class="val">IDRIS-M</span></div>
+        <div>STATUS: <span class="val-green">ANIMATION ACTIVE</span></div>
+        <div>CREW: <span class="val-amber">
+            CO/XO · NAV · WEPS · ENG · CAG · MED · ATC
+        </span></div>
+    </div>
+</header>
+
+<div class="sandbox-wrap hud-scanlines">
+    <div class="sandbox" id="sandbox"></div>
+</div>
+
+<div class="subtitle-bar">
+    SITREP: <span id="subtitle">Initializing systems...</span>
+</div>
+
+<div class="legend">
+    <div class="legend-item">
+        <div class="ld" style="background:#0a0a1a;border:2px solid #facc15;
+             box-shadow:0 0 5px rgba(250,204,21,0.4);"></div>CO / XO
+    </div>
+    <div class="legend-item">
+        <div class="ld" style="background:#1a0808;border:1px solid #ef4444;"></div>
+        WEPS / Turret
+    </div>
+    <div class="legend-item">
+        <div class="ld" style="background:#0d1300;border:1px solid #f97316;"></div>
+        ENG / Mechanic
+    </div>
+    <div class="legend-item">
+        <div class="ld" style="background:#031a0d;border:1px solid #4ade80;"></div>
+        CAG / ATC
+    </div>
+    <div class="legend-item">
+        <div class="ld" style="background:#0d0820;border:1px solid #a78bfa;"></div>
+        MED / Medic
+    </div>
+    <div class="legend-item">
+        <div class="ld" style="background:#0d1526;border:1px solid #38bdf8;"></div>
+        NAV (Pilot)
+    </div>
+    <div class="legend-item">
+        <div class="lline" style="--lc:#5865F2;"></div>Discord Channel
+    </div>
+    <div class="legend-item">
+        <div class="lline" style="--lc:#38bdf8;"></div>DCS-SRS Ship Net (→ CO/XO)
+    </div>
+</div>
+
+<script>
+const CW = 1440;
+const CH = 780;
+
+const T = {
+    nodeStagger   : 280,
+    sectionReveal : 6000,
+    coxoNote      : 8800,
+    discordStart  : 11000,
+    shipNetStart  : 16500,
+    doneMsg       : 22500,
+    drawLong      : 1800,
+};
+
+// ── Section geometry ────────────────────────────────────────────────────────
+const ROW = {
+    bridge : 40,
+    middle : 360,
+};
+
+const BRIDGE_BOX = { x: 30, y: ROW.bridge, w: CW - 60, h: 280 };
+
+const COL_Y = ROW.middle;
+const COL_H = 380;
+const GAP   = 20;
+
+const WEPS_BOX = { x: 30,                                      y: COL_Y, w: 370, h: COL_H };
+const ENG_BOX  = { x: 30 + 370 + GAP,                          y: COL_Y, w: 360, h: COL_H };
+const MED_BOX  = { x: 30 + 370 + GAP + 360 + GAP,              y: COL_Y, w: 310, h: COL_H };
+const CAG_BOX  = {
+    x: 30 + 370 + GAP + 360 + GAP + 310 + GAP,
+    y: COL_Y,
+    w: CW - 30 - (30 + 370 + GAP + 360 + GAP + 310 + GAP),
+    h: COL_H,
+};
+
+// ── Node sizing ─────────────────────────────────────────────────────────────
+const COXO_W = 110; const COXO_H = 52;
+const NAVW   = 90;  const NAVH   = 44;
+
+const coxoX = BRIDGE_BOX.x + BRIDGE_BOX.w / 2 - COXO_W / 2;
+const coxoY = BRIDGE_BOX.y + 36;
+const navX  = BRIDGE_BOX.x + 60;
+const navY  = BRIDGE_BOX.y + 36;
+
+// WEPS
+const WEPS_OFF_W = 100; const WEPS_OFF_H = 44;
+const TRT_W = 78;       const TRT_H = 38;
+const wepsOfficerX = WEPS_BOX.x + WEPS_BOX.w / 2 - WEPS_OFF_W / 2;
+const wepsOfficerY = WEPS_BOX.y + 38;
+
+function turretPos(idx) {
+    const col    = idx % 4;
+    const row    = Math.floor(idx / 4);
+    const totalW = 4 * TRT_W + 3 * 8;
+    const startX = WEPS_BOX.x + (WEPS_BOX.w - totalW) / 2;
+    return {
+        x: startX + col * (TRT_W + 8),
+        y: wepsOfficerY + WEPS_OFF_H + 16 + row * (TRT_H + 8),
+    };
+}
+
+// ENG
+const ENG_OFF_W = 100; const ENG_OFF_H = 44;
+const MECH_W = 78;     const MECH_H = 38;
+const engOfficerX = ENG_BOX.x + ENG_BOX.w / 2 - ENG_OFF_W / 2;
+const engOfficerY = ENG_BOX.y + 38;
+
+function mechPos(idx) {
+    const totalW = 4 * MECH_W + 3 * 8;
+    const startX = ENG_BOX.x + (ENG_BOX.w - totalW) / 2;
+    return {
+        x: startX + idx * (MECH_W + 8),
+        y: engOfficerY + ENG_OFF_H + 16,
+    };
+}
+
+// MED
+const MED_OFF_W = 100; const MED_OFF_H = 44;
+const MEDIC_W = 84;    const MEDIC_H = 38;
+const medOfficerX = MED_BOX.x + MED_BOX.w / 2 - MED_OFF_W / 2;
+const medOfficerY = MED_BOX.y + 38;
+
+function medicPos(idx) {
+    const n      = 3;
+    const totalW = n * MEDIC_W + (n - 1) * 8;
+    const startX = MED_BOX.x + (MED_BOX.w - totalW) / 2;
+    return {
+        x: startX + idx * (MEDIC_W + 8),
+        y: medOfficerY + MED_OFF_H + 16,
+    };
+}
+
+// CAG
+const CAG_OFF_W = 100; const CAG_OFF_H = 44;
+const cagOfficerX = CAG_BOX.x + CAG_BOX.w / 2 - CAG_OFF_W / 2;
+const cagOfficerY = CAG_BOX.y + 38;
+
+// ATCs — 2 controllers centred below CAG officer
+const ATC_W = 90; const ATC_H = 44;
+const ATC_COUNT = 2;
+function atcPos(idx) {
+    const totalW = ATC_COUNT * ATC_W + (ATC_COUNT - 1) * 14;
+    const startX = CAG_BOX.x + (CAG_BOX.w - totalW) / 2;
+    return {
+        x: startX + idx * (ATC_W + 14),
+        y: cagOfficerY + CAG_OFF_H + 24,
+    };
+}
+
+// ── Node definitions ────────────────────────────────────────────────────────
+const NODES = [
+    // Bridge
+    { id: 'coxo', label: 'CO / XO\n[CMD]',     cls: 'node-coxo',
+      x: coxoX, y: coxoY, w: COXO_W, h: COXO_H },
+    { id: 'nav',  label: 'NAV\n[Pilot]',        cls: 'node-nav',
+      x: navX,  y: navY,  w: NAVW,   h: NAVH   },
+
+    // WEPS officer + 8 turrets
+    { id: 'weps', label: 'WEPS\n[Weapons Off]', cls: 'node-weps-officer',
+      x: wepsOfficerX, y: wepsOfficerY, w: WEPS_OFF_W, h: WEPS_OFF_H },
+    ...Array.from({ length: 8 }, (_, i) => {
+        const p = turretPos(i);
+        return {
+            id: `trt${i + 1}`,
+            label: `TRT-${i + 1}\n[${i < 4 ? 'Remote' : 'Manned'}]`,
+            cls: 'node-turret',
+            x: p.x, y: p.y, w: TRT_W, h: TRT_H,
+        };
+    }),
+
+    // ENG officer + 4 mechanics
+    { id: 'eng', label: 'ENG\n[Chief Eng]', cls: 'node-eng',
+      x: engOfficerX, y: engOfficerY, w: ENG_OFF_W, h: ENG_OFF_H },
+    ...Array.from({ length: 4 }, (_, i) => {
+        const p = mechPos(i);
+        return {
+            id: `mech${i + 1}`, label: `MECH-${i + 1}\n[Tech]`,
+            cls: 'node-mech', x: p.x, y: p.y, w: MECH_W, h: MECH_H,
+        };
+    }),
+
+    // MED officer + 3 medics
+    { id: 'med', label: 'MED\n[CMO]', cls: 'node-med',
+      x: medOfficerX, y: medOfficerY, w: MED_OFF_W, h: MED_OFF_H },
+    ...Array.from({ length: 3 }, (_, i) => {
+        const p = medicPos(i);
+        return {
+            id: `medic${i + 1}`, label: `MEDIC-${i + 1}`,
+            cls: 'node-medic', x: p.x, y: p.y, w: MEDIC_W, h: MEDIC_H,
+        };
+    }),
+
+    // CAG + 2 ATCs
+    { id: 'cag', label: 'CAG\n[Air Wing]', cls: 'node-cag',
+      x: cagOfficerX, y: cagOfficerY, w: CAG_OFF_W, h: CAG_OFF_H },
+    ...Array.from({ length: ATC_COUNT }, (_, i) => {
+        const p      = atcPos(i);
+        const labels = ['ATC-1\n[Primary]', 'ATC-2\n[Backup]'];
+        return {
+            id: `atc${i + 1}`, label: labels[i], cls: 'node-atc',
+            x: p.x, y: p.y, w: ATC_W, h: ATC_H,
+        };
+    }),
+];
+
+// ── Section boxes ───────────────────────────────────────────────────────────
+const SECTIONS = [
+    { id: 'sec-bridge', cls: 'section-box sec-bridge',
+      labelText: 'BRIDGE — DECK 1', labelColor: '#38bdf8',
+      ...BRIDGE_BOX },
+    { id: 'sec-weps', cls: 'section-box sec-weps',
+      labelText: 'WEAPONS STATIONS', labelColor: '#ef4444',
+      ...WEPS_BOX },
+    { id: 'sec-eng', cls: 'section-box sec-eng',
+      labelText: 'ENGINE ROOM — MAIN DECK', labelColor: '#f97316',
+      ...ENG_BOX },
+    { id: 'sec-med', cls: 'section-box sec-med',
+      labelText: 'MED BAY — MAIN DECK', labelColor: '#a78bfa',
+      ...MED_BOX },
+    { id: 'sec-cag', cls: 'section-box sec-cag',
+      labelText: 'CAG CONTROL — LOWER DECK', labelColor: '#4ade80',
+      ...CAG_BOX },
+];
+
+// ── Discord overlay boxes ───────────────────────────────────────────────────
+const INSET = 6;
+
+// Bottom of the lowest ATC node inside CAG box
+// const atc1Bot = atcPos(0).y + ATC_H;
+const DC_CAG_H = CAG_BOX.h - 26 - INSET;
+
+const DISCORD_BOXES = [
+    {
+        id: 'dc-bridge',
+        label: 'DISCORD: BRIDGE COMMAND\n(CO/XO · NAV)',
+        x: navX - 10,
+        y: navY - 8,
+        w: (coxoX + COXO_W) - (navX - 10) + 10,
+        h: COXO_H + 16,
+    },
+    {
+        id: 'dc-weps',
+        label: 'DISCORD: WEAPONS CREW\n(WEPS + ALL TURRETS)',
+        x: WEPS_BOX.x + INSET,
+        y: WEPS_BOX.y + 26,
+        w: WEPS_BOX.w - INSET * 2,
+        h: WEPS_BOX.h - 26 - INSET,
+    },
+    {
+        id: 'dc-eng',
+        label: 'DISCORD: ENGINEERING\n(ENG + ALL MECHS)',
+        x: ENG_BOX.x + INSET,
+        y: ENG_BOX.y + 26,
+        w: ENG_BOX.w - INSET * 2,
+        h: ENG_BOX.h - 26 - INSET,
+    },
+    {
+        id: 'dc-med',
+        label: 'DISCORD: MEDICAL\n(MED + ALL MEDICS)',
+        x: MED_BOX.x + INSET,
+        y: MED_BOX.y + 26,
+        w: MED_BOX.w - INSET * 2,
+        h: MED_BOX.h - 26 - INSET,
+    },
+    {
+        id: 'dc-cag',
+        label: 'DISCORD: CAG & ATC\n(CAG + ATC-1/2)',
+        x: CAG_BOX.x + INSET,
+        y: CAG_BOX.y + 26,
+        w: CAG_BOX.w - INSET * 2,
+        h: DC_CAG_H,
+    },
+];
+
+// ── DOM helpers ─────────────────────────────────────────────────────────────
+const sandbox  = document.getElementById('sandbox');
+const subtitle = document.getElementById('subtitle');
+let   domMap   = {};
+
+function sub(t) { subtitle.innerText = t; }
+
+function makeNode(nd) {
+    const el = document.createElement('div');
+    el.id        = nd.id;
+    el.className = 'node ' + nd.cls;
+    Object.assign(el.style, {
+        left: nd.x + 'px', top: nd.y + 'px',
+        width: nd.w + 'px', height: nd.h + 'px',
+        opacity: '0',
+    });
+    el.innerHTML =
+        `<span style="white-space:pre-line;text-align:center;padding:2px 3px;">` +
+        `${nd.label}</span>`;
+    sandbox.appendChild(el);
+    domMap[nd.id] = el;
+}
+
+function makeSection(s) {
+    const el = document.createElement('div');
+    el.id        = s.id;
+    el.className = s.cls;
+    Object.assign(el.style, {
+        left: s.x + 'px', top: s.y + 'px',
+        width: s.w + 'px', height: s.h + 'px',
+    });
+    el.innerHTML =
+        `<div class="sec-label" style="color:${s.labelColor}">${s.labelText}</div>`;
+    sandbox.appendChild(el);
+}
+
+function makeDiscordBox(db) {
+    const el = document.createElement('div');
+    el.id        = db.id;
+    el.className = 'discord-box';
+    Object.assign(el.style, {
+        left: db.x + 'px', top: db.y + 'px',
+        width: db.w + 'px', height: db.h + 'px',
+    });
+    el.innerHTML = `<div class="discord-label">${db.label}</div>`;
+    sandbox.appendChild(el);
+}
+
+// ── Geometry helpers ────────────────────────────────────────────────────────
+function ncx(id) {
+    const el = domMap[id];
+    return parseFloat(el.style.left) + parseFloat(el.style.width)  / 2;
+}
+function ncy(id) {
+    const el = domMap[id];
+    return parseFloat(el.style.top)  + parseFloat(el.style.height) / 2;
+}
+function edgePt(fromX, fromY, id) {
+    const el  = domMap[id];
+    const ecx = parseFloat(el.style.left) + parseFloat(el.style.width)  / 2;
+    const ecy = parseFloat(el.style.top)  + parseFloat(el.style.height) / 2;
+    const hw  = parseFloat(el.style.width)  / 2;
+    const hh  = parseFloat(el.style.height) / 2;
+    const dx  = fromX - ecx, dy = fromY - ecy;
+    if (!dx && !dy) return { x: ecx, y: ecy };
+    const ax = Math.abs(dx), ay = Math.abs(dy);
+    if (ax / hw > ay / hh)
+        return { x: ecx + Math.sign(dx) * hw, y: ecy + dy * hw / ax };
+    return { x: ecx + dx * hh / ay, y: ecy + Math.sign(dy) * hh };
+}
+function ddist(x1,y1,x2,y2) { return Math.sqrt((x2-x1)**2+(y2-y1)**2); }
+
+function drawLine(x1,y1,x2,y2, color, strokeW, label, duration, dashGap) {
+    const svg = document.getElementById('svg-layer');
+    const len = ddist(x1,y1,x2,y2);
+    const line = document.createElementNS('http://www.w3.org/2000/svg','line');
+    line.setAttribute('x1',x1); line.setAttribute('y1',y1);
+    line.setAttribute('x2',x2); line.setAttribute('y2',y2);
+    line.setAttribute('stroke', color);
+    line.setAttribute('stroke-width', strokeW);
+    line.style.setProperty('--ll', len);
+    line.style.setProperty('--dd', duration + 'ms');
+    line.classList.add('comm-line-draw');
+    svg.appendChild(line);
+    setTimeout(() => {
+        line.classList.remove('comm-line-draw');
+        line.style.removeProperty('--ll');
+        line.style.removeProperty('--dd');
+        line.style.strokeDasharray = dashGap || 6;
+        line.style.strokeDashoffset = '0';
+        line.style.animation = 'dash 22s linear infinite';
+    }, duration);
+    if (label) {
+        const t = document.createElementNS('http://www.w3.org/2000/svg','text');
+        t.setAttribute('x', (x1+x2)/2 + 8);
+        t.setAttribute('y', (y1+y2)/2 - 8);
+        t.setAttribute('fill', color);
+        t.setAttribute('font-size', '10');
+        t.setAttribute('font-family', 'Courier New, monospace');
+        t.setAttribute('font-weight', 'bold');
+        t.setAttribute('opacity', '0');
+        t.textContent = label;
+        svg.appendChild(t);
+        setTimeout(() => { t.setAttribute('opacity','0.9'); }, duration + 200);
+    }
+}
+
+function showEl(id, delay) {
+    setTimeout(() => {
+        if (domMap[id]) domMap[id].style.opacity = '1';
+    }, delay);
+}
+
+// ── Build & animate ─────────────────────────────────────────────────────────
+function init() {
+    sandbox.style.width  = CW + 'px';
+    sandbox.style.height = CH + 'px';
+
+    sandbox.innerHTML = `<svg id="svg-layer">
+        <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5"
+                markerWidth="5" markerHeight="5" orient="auto">
+                <path d="M0,0 L10,5 L0,10z" fill="#fff" opacity="0.4"/>
+            </marker>
+        </defs>
+    </svg>`;
+    domMap = {};
+
+    SECTIONS.forEach(s => makeSection(s));
+    DISCORD_BOXES.forEach(db => makeDiscordBox(db));
+    NODES.forEach(nd => makeNode(nd));
+}
+
+function run() {
+    init();
+    sub('Phase 1 — Crew stations powering up across IDRIS-M...');
+
+    const ORDER = [
+        'coxo','nav',
+        'weps',
+        'trt1','trt2','trt3','trt4','trt5','trt6','trt7','trt8',
+        'eng','mech1','mech2','mech3','mech4',
+        'med','medic1','medic2','medic3',
+        'cag','atc1','atc2',
+    ];
+    ORDER.forEach((id, i) => showEl(id, i * T.nodeStagger));
+
+    // Sections
+    setTimeout(() => {
+        sub('Establishing section boundaries — Bridge · WEPS · ENG · MED · CAG...');
+        ['sec-bridge','sec-weps','sec-eng','sec-med','sec-cag']
+            .forEach((id, i) => setTimeout(() => {
+                const el = document.getElementById(id);
+                if (el) el.style.opacity = '1';
+            }, i * 340));
+    }, T.sectionReveal);
+
+    setTimeout(() => {
+        sub('Command confirmed — CO/XO on Bridge. All department heads online.');
+    }, T.coxoNote);
+
+    // Discord channels
+    setTimeout(() => {
+        sub('Phase 2 — Activating Discord Voice Channels for each department...');
+        ['dc-bridge','dc-weps','dc-eng','dc-med','dc-cag'].forEach((id, i) =>
+            setTimeout(() => {
+                const el = document.getElementById(id);
+                if (el) el.style.opacity = '1';
+            }, i * 450));
+    }, T.discordStart);
+
+    // DCS-SRS Ship Net — all dept heads → CO/XO
+    setTimeout(() => {
+        sub('DCS-SRS Ship Net — WEPS · ENG · MED · NAV · CAG reporting to CO/XO...');
+
+        const SRS_COLOR = '#38bdf8';
+        const reporters = [
+            { id: 'weps', label: 'DCS-SRS Ship Net', delay: 0    },
+            { id: 'eng',  label: '',                  delay: 600  },
+            { id: 'med',  label: '',                  delay: 1200 },
+            { id: 'nav',  label: '',                  delay: 1800 },
+            { id: 'cag',  label: '',                  delay: 2400 },
+        ];
+
+        reporters.forEach(r => setTimeout(() => {
+            const sp = edgePt(ncx('coxo'), ncy('coxo'), r.id);
+            const ep = edgePt(ncx(r.id),  ncy(r.id),   'coxo');
+            drawLine(ep.x, ep.y, sp.x, sp.y,
+                     SRS_COLOR, '2', r.label, T.drawLong, 6);
+        }, r.delay));
+
+    }, T.shipNetStart);
+
+    setTimeout(() => {
+        sub('All comms nominal — IDRIS-M command and control architecture fully established.');
+    }, T.doneMsg);
+}
+
+window.onload = run;
+</script>
+</body>
+</html>
